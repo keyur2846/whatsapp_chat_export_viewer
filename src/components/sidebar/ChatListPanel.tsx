@@ -1,8 +1,8 @@
 import { useState, useRef, useCallback } from 'react';
-import { SearchIcon, BackIcon, ChatIcon } from './icons';
+import { SearchIcon, BackIcon, ChatIcon } from '../icons';
 import ChatListItem from './ChatListItem';
-import { useTheme } from '../hooks/useTheme';
-import type { StoredChat } from '../lib/import';
+import { useTheme } from '../../hooks/useTheme';
+import type { StoredChat } from '../../lib/import';
 
 interface ChatListPanelProps {
   chats: StoredChat[];
@@ -41,7 +41,6 @@ export default function ChatListPanel({
 }: ChatListPanelProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [isSearchFocused, setIsSearchFocused] = useState(false);
-  const [activeFilter, setActiveFilter] = useState<'all' | 'unread' | 'groups'>('all');
   const searchInputRef = useRef<HTMLInputElement>(null);
   const chatListRef = useRef<HTMLDivElement>(null);
   const { toggleTheme, isDark } = useTheme();
@@ -218,22 +217,6 @@ export default function ChatListPanel({
             aria-label="Search chats"
           />
         </div>
-      </div>
-
-      {/* Filter Chips */}
-      <div className="sidebar__filters" role="tablist" aria-label="Filter chats">
-        {(['all', 'unread', 'groups'] as const).map((filter) => (
-          <button
-            key={filter}
-            onClick={() => setActiveFilter(filter)}
-            className={`sidebar__filter-chip ${activeFilter === filter ? 'sidebar__filter-chip--active' : ''}`}
-            role="tab"
-            aria-selected={activeFilter === filter}
-            aria-controls="chat-list"
-          >
-            {filter.charAt(0).toUpperCase() + filter.slice(1)}
-          </button>
-        ))}
       </div>
 
       {/* Chat list */}

@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from 'react';
+import { formatDateKey } from '../../lib/import/dateUtils';
 
 interface CalendarPickerProps {
   availableDates: string[]; // ISO date strings
@@ -86,11 +87,8 @@ export default function CalendarPicker({ availableDates, onDateSelect, selectedD
     // Current month days
     for (let day = 1; day <= totalDays; day++) {
       const date = new Date(year, month, day);
-      // Adjust for timezone issues by using YYYY-MM-DD format manually
-      const yearStr = date.getFullYear();
-      const monthStr = String(date.getMonth() + 1).padStart(2, '0');
-      const dayStr = String(date.getDate()).padStart(2, '0');
-      const dateStr = `${yearStr}-${monthStr}-${dayStr}`;
+      // Use shared formatDateKey for consistent date matching with import
+      const dateStr = formatDateKey(date.getTime());
       
       const isAvailable = availableDateSet.has(dateStr);
       const isSelected = selectedDate === dateStr;
@@ -141,11 +139,8 @@ export default function CalendarPicker({ availableDates, onDateSelect, selectedD
 
   const handleDayClick = (date: Date | null, isAvailable: boolean) => {
     if (date && isAvailable) {
-      // Format as YYYY-MM-DD manually to avoid timezone shifts
-      const year = date.getFullYear();
-      const month = String(date.getMonth() + 1).padStart(2, '0');
-      const day = String(date.getDate()).padStart(2, '0');
-      const dateStr = `${year}-${month}-${day}`;
+      // Use shared formatDateKey for consistent date matching
+      const dateStr = formatDateKey(date.getTime());
       onDateSelect(dateStr);
     }
   };

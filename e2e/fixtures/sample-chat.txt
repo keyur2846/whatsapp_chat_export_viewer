@@ -1,0 +1,17 @@
+15/01/2024, 09:00 - Messages and calls are end-to-end encrypted. No one outside of this chat, not even WhatsApp, can read or listen to them. Tap to learn more.
+15/01/2024, 09:01 - Alice: Hey! How are you doing?
+15/01/2024, 09:02 - Bob: I'm doing great, thanks for asking! How about you?
+15/01/2024, 09:03 - Alice: Pretty good! Just working on some coding projects.
+15/01/2024, 09:05 - Bob: Nice! What are you building?
+15/01/2024, 09:06 - Alice: A WhatsApp chat viewer app. It's pretty cool actually.
+15/01/2024, 09:07 - Bob: That sounds awesome! Can I try it?
+15/01/2024, 09:08 - Alice: Sure! I'll send you the link when it's ready.
+15/01/2024, 09:10 - Bob: Looking forward to it!
+15/01/2024, 09:15 - Alice: By the way, did you see the photos from last weekend?
+15/01/2024, 09:16 - Bob: Not yet! Send them over.
+15/01/2024, 09:17 - Alice: Here you go!
+This is a multiline message
+that spans multiple lines.
+15/01/2024, 09:20 - Bob: Those look great! Thanks for sharing.
+15/01/2024, 09:25 - Alice: No problem! Talk to you later.
+15/01/2024, 09:26 - Bob: Bye! Have a great day!

@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
-import { DownArrowIcon } from './icons';
-import type { StoredChat } from '../lib/import';
+import { DownArrowIcon } from '../icons';
+import type { StoredChat } from '../../lib/import';
 
 interface ChatListItemProps {
   chat: StoredChat;
@@ -155,26 +155,6 @@ export default function ChatListItem({ chat, isSelected, onSelect, onDelete }: C
                 >
                   <button 
                     ref={firstMenuItemRef}
-                    className="wa-dropdown__item"
-                    role="menuitem"
-                    onClick={() => {
-                      setShowMenu(false);
-                      // Archive action placeholder
-                    }}
-                  >
-                    Archive chat
-                  </button>
-                  <button 
-                    className="wa-dropdown__item"
-                    role="menuitem"
-                    onClick={() => {
-                      setShowMenu(false);
-                      // Mute action placeholder
-                    }}
-                  >
-                    Mute notifications
-                  </button>
-                  <button 
                     className="wa-dropdown__item text-red-400 hover:text-red-300"
                     role="menuitem"
                     onClick={() => {

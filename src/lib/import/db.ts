@@ -8,6 +8,7 @@
  */
 
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
+import { formatDateKey } from './dateUtils';
 
 // Database name and version
 const DB_NAME = 'whatsapp_viewer_v2';
@@ -44,6 +45,10 @@ export interface StoredChatMeta {
   chatTxtSize: number;
   lastIndexedOffset: number; // For reverse import: tracks how far back we've gone
   detectedFormat: 'android' | 'ios' | 'unknown';
+  
+  // Date index version - incremented when we change date key format
+  // Version 2 = local time keys (was UTC in version 1)
+  dateIndexVersion?: number;
 }
 
 // Backwards-compatible type for ChatListItem/ChatListPanel components
@@ -390,6 +395,98 @@ export async function getDateOffset(chatId: string, dateStr: string): Promise<nu
   const db = await getDB();
   const entry = await db.get('dateIndex', `${chatId}:${dateStr}`);
   return entry ? entry.firstOffset : null;
+}
+
+// Current date index version - increment when changing date key format
+export const DATE_INDEX_VERSION = 2;
+
+/**
+ * Rebuild date index for a chat using local time keys.
+ * This migrates old UTC-based keys to local time.
+ */
+export async function rebuildDateIndex(chatId: string): Promise<void> {
+  const db = await getDB();
+  
+  // Step 1: Delete existing date index entries for this chat
+  const tx1 = db.transaction('dateIndex', 'readwrite');
+  const existingEntries = await tx1.store.index('by-chat').getAllKeys(chatId);
+  for (const key of existingEntries) {
+    await tx1.store.delete(key);
+  }
+  await tx1.done;
+  
+  // Step 2: Cursor through all messages and rebuild date stats
+  const dateStats = new Map<string, DateIndexEntry>();
+  
+  const tx2 = db.transaction('messages', 'readonly');
+  const index = tx2.store.index('by-chat');
+  let cursor = await index.openCursor(IDBKeyRange.only(chatId));
+  
+  while (cursor) {
+    const msg = cursor.value;
+    const dateStr = formatDateKey(msg.dateMs);
+    
+    const existing = dateStats.get(dateStr);
+    if (existing) {
+      // Update range
+      if (msg.offset < existing.firstOffset) {
+        existing.firstOffset = msg.offset;
+        existing.firstDateMs = msg.dateMs;
+      }
+      if (msg.offset > existing.lastOffset) {
+        existing.lastOffset = msg.offset;
+        existing.lastDateMs = msg.dateMs;
+      }
+      existing.messageCount++;
+    } else {
+      dateStats.set(dateStr, {
+        id: `${chatId}:${dateStr}`,
+        chatId,
+        dateStr,
+        firstOffset: msg.offset,
+        lastOffset: msg.offset,
+        firstDateMs: msg.dateMs,
+        lastDateMs: msg.dateMs,
+        messageCount: 1,
+      });
+    }
+    
+    cursor = await cursor.continue();
+  }
+  
+  // Step 3: Write new date index entries
+  const tx3 = db.transaction('dateIndex', 'readwrite');
+  for (const entry of dateStats.values()) {
+    await tx3.store.put(entry);
+  }
+  await tx3.done;
+  
+  // Step 4: Update chat metadata with new version
+  const chat = await db.get('chats', chatId);
+  if (chat) {
+    chat.dateIndexVersion = DATE_INDEX_VERSION;
+    await db.put('chats', chat);
+  }
+}
+
+/**
+ * Ensure date index is up-to-date for a chat.
+ * Returns true if rebuild was needed.
+ */
+export async function ensureDateIndex(chatId: string): Promise<boolean> {
+  const db = await getDB();
+  const chat = await db.get('chats', chatId);
+  
+  if (!chat) return false;
+  
+  // Check if version is current
+  if (chat.dateIndexVersion === DATE_INDEX_VERSION) {
+    return false; // Already up to date
+  }
+  
+  // Rebuild needed
+  await rebuildDateIndex(chatId);
+  return true;
 }
 
 // ============================================

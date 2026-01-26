@@ -9,6 +9,7 @@ import {
   getChat,
   getLatestMessages,
   getMessagesBefore,
+  getMessagesAfter,
   getMessagesAround,
   deleteChat as dbDeleteChat,
   deleteAllChats as dbDeleteAllChats,
@@ -180,31 +181,46 @@ export function useImport(onComplete?: (chatId: string) => void): UseImportResul
 }
 
 // ============================================
-// useMessages - Paginated message loading
+// useMessages - Windowed message loading
 // ============================================
 
 export interface UseMessagesResult {
   messages: StoredMessage[];
   isLoading: boolean;
   isLoadingOlder: boolean;
+  isLoadingNewer: boolean;
   hasOlder: boolean;
+  hasNewer: boolean;
+  /** Absolute index of first message in window (for Virtuoso firstItemIndex) */
+  firstItemIndex: number;
   loadOlder: () => Promise<void>;
+  loadNewer: () => Promise<void>;
   jumpToOffset: (offset: number) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
 const PAGE_SIZE = 50;
+const MAX_WINDOW_SIZE = 200; // Max messages to keep in memory
+const TRIM_SIZE = 150; // Size to trim to when exceeding max
 
 export function useMessages(chatId: string | null, isImportComplete: boolean = true): UseMessagesResult {
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const [isLoadingOlder, setIsLoadingOlder] = useState(false);
+  const [isLoadingNewer, setIsLoadingNewer] = useState(false);
   const isLoadingOlderRef = useRef(false);
+  const isLoadingNewerRef = useRef(false);
   const [hasOlder, setHasOlder] = useState(true);
+  const [hasNewer, setHasNewer] = useState(false);
   const [retryTrigger, setRetryTrigger] = useState(0);
   const lastRetryTriggerRef = useRef(0);
   const oldestLoadedOffset = useRef<number>(Number.MAX_SAFE_INTEGER);
+  const newestLoadedOffset = useRef<number>(0);
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  
+  // Track absolute index of first item for Virtuoso stability
+  // Start with a large number so we can prepend without going negative
+  const [firstItemIndex, setFirstItemIndex] = useState(10000);
 
   const refresh = useCallback(async () => {
     if (!chatId) {
@@ -219,10 +235,14 @@ export function useMessages(chatId: string | null, isImportComplete: boolean = t
       
       if (latest.length > 0) {
         oldestLoadedOffset.current = latest[0].offset;
+        newestLoadedOffset.current = latest[latest.length - 1].offset;
         setHasOlder(latest.length === PAGE_SIZE);
+        setHasNewer(false); // At the end of the chat
       } else {
         oldestLoadedOffset.current = Number.MAX_SAFE_INTEGER;
+        newestLoadedOffset.current = 0;
         setHasOlder(false);
+        setHasNewer(false);
       }
     } catch (e) {
       console.error('Failed to load messages:', e);
@@ -244,7 +264,20 @@ export function useMessages(chatId: string | null, isImportComplete: boolean = t
       );
       
       if (older.length > 0) {
-        setMessages(prev => [...older, ...prev]);
+        // Decrement firstItemIndex by number of prepended messages
+        setFirstItemIndex(prev => prev - older.length);
+        
+        setMessages(prev => {
+          const combined = [...older, ...prev];
+          // Trim from the end (newer messages) if exceeding max window
+          if (combined.length > MAX_WINDOW_SIZE) {
+            const trimmed = combined.slice(0, TRIM_SIZE);
+            newestLoadedOffset.current = trimmed[trimmed.length - 1].offset;
+            setHasNewer(true); // There are now newer messages not loaded
+            return trimmed;
+          }
+          return combined;
+        });
         oldestLoadedOffset.current = older[0].offset;
         // If import is still in progress, always assume there could be more
         setHasOlder(older.length === PAGE_SIZE || !isImportComplete);
@@ -265,7 +298,47 @@ export function useMessages(chatId: string | null, isImportComplete: boolean = t
       isLoadingOlderRef.current = false;
       setIsLoadingOlder(false);
     }
-  }, [chatId, hasOlder, isImportComplete]); // Removed isLoadingOlder from deps
+  }, [chatId, hasOlder, isImportComplete]);
+
+  const loadNewer = useCallback(async () => {
+    if (!chatId || isLoadingNewerRef.current || !hasNewer) return;
+
+    isLoadingNewerRef.current = true;
+    setIsLoadingNewer(true);
+    try {
+      const newer = await getMessagesAfter(
+        chatId,
+        newestLoadedOffset.current,
+        PAGE_SIZE
+      );
+      
+      if (newer.length > 0) {
+        setMessages(prev => {
+          const combined = [...prev, ...newer];
+          // Trim from the start (older messages) if exceeding max window
+          if (combined.length > MAX_WINDOW_SIZE) {
+            const trimCount = combined.length - TRIM_SIZE;
+            const trimmed = combined.slice(-TRIM_SIZE);
+            oldestLoadedOffset.current = trimmed[0].offset;
+            setHasOlder(true); // There are now older messages not loaded
+            // Increment firstItemIndex by number of trimmed messages
+            setFirstItemIndex(prev => prev + trimCount);
+            return trimmed;
+          }
+          return combined;
+        });
+        newestLoadedOffset.current = newer[newer.length - 1].offset;
+        setHasNewer(newer.length === PAGE_SIZE);
+      } else {
+        setHasNewer(false);
+      }
+    } catch (e) {
+      console.error('Failed to load newer messages:', e);
+    } finally {
+      isLoadingNewerRef.current = false;
+      setIsLoadingNewer(false);
+    }
+  }, [chatId, hasNewer]);
 
   // Retry loading older messages if triggered
   useEffect(() => {
@@ -273,19 +346,22 @@ export function useMessages(chatId: string | null, isImportComplete: boolean = t
       lastRetryTriggerRef.current = retryTrigger;
       loadOlder();
     }
-  }, [retryTrigger, hasOlder, loadOlder]); // Removed isLoadingOlder from deps
+  }, [retryTrigger, hasOlder, loadOlder]);
 
   const jumpToOffset = useCallback(async (offset: number) => {
     if (!chatId) return;
 
     setIsLoading(true);
     try {
-      const around = await getMessagesAround(chatId, offset, PAGE_SIZE / 2, PAGE_SIZE / 2);
+      // Load messages around the target offset (replaces current window)
+      const around = await getMessagesAround(chatId, offset, PAGE_SIZE, PAGE_SIZE);
       setMessages(around);
       
       if (around.length > 0) {
         oldestLoadedOffset.current = around[0].offset;
+        newestLoadedOffset.current = around[around.length - 1].offset;
         setHasOlder(true); // Assume there might be older
+        setHasNewer(true); // Assume there might be newer
       }
     } catch (e) {
       console.error('Failed to jump to offset:', e);
@@ -311,8 +387,12 @@ export function useMessages(chatId: string | null, isImportComplete: boolean = t
     messages,
     isLoading,
     isLoadingOlder,
+    isLoadingNewer,
     hasOlder,
+    hasNewer,
+    firstItemIndex,
     loadOlder,
+    loadNewer,
     jumpToOffset,
     refresh,
   };

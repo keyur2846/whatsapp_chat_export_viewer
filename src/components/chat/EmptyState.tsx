@@ -1,4 +1,4 @@
-import { WhatsAppIcon, LockIcon } from './icons';
+import { WhatsAppIcon, LockIcon } from '../icons';
 
 interface EmptyStateProps {
   hasChats: boolean;

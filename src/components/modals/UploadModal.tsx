@@ -5,7 +5,7 @@
  */
 
 import { useState, useRef, useCallback } from 'react';
-import { useImport, checkStorageStatus, type StorageStatus } from '../lib/import';
+import { useImport, checkStorageStatus, type StorageStatus } from '../../lib/import';
 
 interface UploadModalProps {
   isOpen: boolean;

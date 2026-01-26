@@ -10,13 +10,13 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { ThemeProvider } from './context/ThemeContext';
-import SidebarNavigation from './components/SidebarNavigation';
-import ChatListPanel from './components/ChatListPanel';
-import ChatViewer from './components/ChatViewer';
-import EmptyState from './components/EmptyState';
-import UploadModal from './components/UploadModal';
-import HowToExportModal from './components/HowToExportModal';
-import { useChats, useResumeImport, type StoredChatMeta } from './lib/import';
+import SidebarNavigation from './components/sidebar/SidebarNavigation';
+import ChatListPanel from './components/sidebar/ChatListPanel';
+import ChatViewer from './components/chat/ChatViewer';
+import EmptyState from './components/chat/EmptyState';
+import UploadModal from './components/modals/UploadModal';
+import HowToExportModal from './components/modals/HowToExportModal';
+import { useChats, useResumeImport, getChat, type StoredChatMeta } from './lib/import';
 import { useMediaQuery } from './hooks/useMediaQuery';
 
 function AppContent() {
@@ -37,6 +37,30 @@ function AppContent() {
     }
   }, [pendingImports.length, resumeAll]);
 
+  // Lightweight polling: refresh only selectedChat's message count while import is in progress
+  useEffect(() => {
+    if (!selectedChat || selectedChat.isImportComplete) return;
+
+    const interval = setInterval(async () => {
+      const freshChat = await getChat(selectedChat.id);
+      if (freshChat) {
+        // Only update if something changed (message count or import status)
+        if (
+          freshChat.messageCount !== selectedChat.messageCount ||
+          freshChat.isImportComplete !== selectedChat.isImportComplete
+        ) {
+          setSelectedChat(freshChat);
+        }
+        // Stop polling once import is complete
+        if (freshChat.isImportComplete) {
+          clearInterval(interval);
+        }
+      }
+    }, 2000);
+
+    return () => clearInterval(interval);
+  }, [selectedChat?.id, selectedChat?.isImportComplete, selectedChat?.messageCount]);
+
   // Handle selecting a chat
   const handleSelectChat = useCallback((id: string) => {
     const chat = chats.find(c => c.id === id);
@@ -46,17 +70,13 @@ function AppContent() {
   // Handle import complete
   const handleImportComplete = useCallback(async (chatId: string) => {
     await refresh();
-    const chat = chats.find(c => c.id === chatId);
-    if (chat) {
-      setSelectedChat(chat);
-    } else {
-      // Chat may not be in state yet, refresh will update it
-      setTimeout(async () => {
-        await refresh();
-      }, 100);
+    // Fetch fresh chat data directly from DB instead of stale chats array
+    const freshChat = await getChat(chatId);
+    if (freshChat) {
+      setSelectedChat(freshChat);
     }
     setIsUploadModalOpen(false);
-  }, [chats, refresh]);
+  }, [refresh]);
 
   // Handle deleting a chat
   const handleDeleteChat = useCallback(async (id: string) => {

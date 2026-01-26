@@ -1370,9 +1370,8 @@ audio::-webkit-media-controls-panel {
 .chat__content {
   flex: 1;
   position: relative;
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding: 20px 5%;
+  overflow: hidden; /* Let Virtuoso handle scrolling */
+  min-height: 0; /* Required for flex child to allow shrinking */
   z-index: 1;
 }
 

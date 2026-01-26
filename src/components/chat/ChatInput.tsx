@@ -12,7 +12,7 @@ import {
   AttachDocumentIcon,
   AttachCameraIcon,
   AttachImageIcon,
-} from './icons';
+} from '../icons';
 
 const attachButtons = [
   { Icon: AttachRoomsIcon, label: 'Choose room' },

@@ -20,6 +20,7 @@ import {
   type StoredMessage,
   type DateIndexEntry,
 } from './db';
+import { formatDateKey } from './dateUtils';
 import {
   getFileOPFS,
   STORAGE_FILES,
@@ -192,8 +193,8 @@ async function runImport(
             oldestDateMs = message.dateMs;
           }
           
-          // Update date stats
-          const dateStr = new Date(message.dateMs).toISOString().split('T')[0];
+          // Update date stats (use local time for user-expected calendar)
+          const dateStr = formatDateKey(message.dateMs);
           const existing = dateStats.get(dateStr);
           if (existing) {
             // Since we're going backwards, this message is older

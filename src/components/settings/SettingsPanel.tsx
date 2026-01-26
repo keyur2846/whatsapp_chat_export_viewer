@@ -1,5 +1,5 @@
-import { useTheme } from '../hooks/useTheme';
-import { BackIcon } from './icons';
+import { useTheme } from '../../hooks/useTheme';
+import { BackIcon } from '../icons';
 
 interface SettingsPanelProps {
   isOpen: boolean;

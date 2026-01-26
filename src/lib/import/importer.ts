@@ -31,6 +31,7 @@ import {
   updateChat,
   generateChatId,
   addMessages,
+  getMessageCount,
   type StoredChatMeta,
   type StoredMessage,
 } from './db';
@@ -370,21 +371,29 @@ async function startReverseImportWorker(
 
     switch (msg.type) {
       case 'progress':
+        // Get actual message count from IndexedDB for accurate display
+        const currentMessageCount = await getMessageCount(chatId);
+        
         onProgress({
           stage: 'indexing',
           percent: 55 + Math.round(msg.percent * 0.4), // 55-95%
-          message: `Indexing messages... ${msg.messageCount.toLocaleString()} found`,
-          messageCount: msg.messageCount,
+          message: `Indexing messages... ${currentMessageCount.toLocaleString()} found`,
+          messageCount: currentMessageCount,
         });
 
-        // Update import state periodically to save progress
+        // Update chat metadata and import state periodically
         if (msg.messageCount % 2000 === 0) { // Save every 2000 messages
+          // Update chat's messageCount so UI can poll and see updates
+          await updateChat(chatId, {
+            messageCount: currentMessageCount,
+          });
+          
           const currentState = await getImportState(chatId);
           if (currentState) {
             await saveImportState(chatId, {
               ...currentState,
               lastIndexedOffset: msg.currentOffset,
-              messageCount: (currentState.messageCount || 0) + msg.messageCount,
+              messageCount: currentMessageCount,
             });
           }
         }
@@ -396,11 +405,14 @@ async function startReverseImportWorker(
         break;
 
       case 'complete':
+        // Get actual message count from IndexedDB (includes both tail and worker-parsed messages)
+        const actualMessageCount = await getMessageCount(chatId);
+        
         // Update chat metadata
         await updateChat(chatId, {
           isImportComplete: true,
           importProgress: 100,
-          messageCount: msg.totalMessages,
+          messageCount: actualMessageCount,
           participants: msg.participants,
           detectedFormat: msg.format,
         });
@@ -411,7 +423,7 @@ async function startReverseImportWorker(
           chatTxtSize,
           lastIndexedOffset: 0,
           isComplete: true,
-          messageCount: msg.totalMessages,
+          messageCount: actualMessageCount,
           participants: msg.participants,
           detectedFormat: msg.format,
           startedAt: new Date().toISOString(),
@@ -421,8 +433,8 @@ async function startReverseImportWorker(
         onProgress({
           stage: 'complete',
           percent: 100,
-          message: `Import complete! ${msg.totalMessages.toLocaleString()} messages indexed.`,
-          messageCount: msg.totalMessages,
+          message: `Import complete! ${actualMessageCount.toLocaleString()} messages indexed.`,
+          messageCount: actualMessageCount,
         });
 
         activeWorker?.terminate();

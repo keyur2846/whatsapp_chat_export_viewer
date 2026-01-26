@@ -42,6 +42,9 @@ export {
   getOldestOffset,
   getAvailableDates,
   getDateOffset,
+  rebuildDateIndex,
+  ensureDateIndex,
+  DATE_INDEX_VERSION,
   searchMessages,
   generateChatId,
   formatMessageId,
@@ -95,3 +98,10 @@ export {
   type UseImportResult,
   type UseMessagesResult,
 } from './hooks';
+
+// Date utilities
+export {
+  formatDateKey,
+  parseDateKey,
+  getTodayKey,
+} from './dateUtils';

@@ -1,10 +1,10 @@
 import { useState } from 'react';
-import androidStep1 from '../assets/android_step1.png';
-import androidStep2 from '../assets/android_step2.png';
-import androidStep3 from '../assets/android_step3.png';
-import iosStep1 from '../assets/ios_step1.png';
-import iosStep2 from '../assets/ios_step2.png';
-import iosStep3 from '../assets/ios_step3.png';
+import androidStep1 from '../../assets/android_step1.png';
+import androidStep2 from '../../assets/android_step2.png';
+import androidStep3 from '../../assets/android_step3.png';
+import iosStep1 from '../../assets/ios_step1.png';
+import iosStep2 from '../../assets/ios_step2.png';
+import iosStep3 from '../../assets/ios_step3.png';
 
 interface HowToExportModalProps {
   isOpen: boolean;

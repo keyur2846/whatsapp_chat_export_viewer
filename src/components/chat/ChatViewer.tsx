@@ -5,14 +5,14 @@
  * Messages are loaded from IndexedDB on demand.
  */
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback, forwardRef } from 'react';
 import { Virtuoso, type VirtuosoHandle } from 'react-virtuoso';
 
-import { useMessages, useMediaUrl } from '../lib/import/hooks';
-import { getAvailableDates, getDateOffset, type StoredMessage, type StoredChatMeta } from '../lib/import';
-import CalendarPicker from './CalendarPicker';
-import ImageLightbox from './ImageLightbox';
-import { SearchIcon, BackIcon } from './icons';
+import { useMessages, useMediaUrl } from '../../lib/import/hooks';
+import { getAvailableDates, getDateOffset, ensureDateIndex, type StoredMessage, type StoredChatMeta } from '../../lib/import';
+import CalendarPicker from '../ui/CalendarPicker';
+import ImageLightbox from '../ui/ImageLightbox';
+import { SearchIcon, BackIcon } from '../icons';
 
 interface ChatViewerProps {
   chat: StoredChatMeta;
@@ -26,17 +26,34 @@ const PARTICIPANT_COLORS = [
   '#9fa8da', '#ce93d8', '#80cbc4', '#ffab91',
 ];
 
+// Memoized Virtuoso List component with padding (defined outside to prevent remounts)
+const VirtuosoList = forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+  ({ style, children, ...props }, ref) => (
+    <div
+      ref={ref}
+      style={{ ...style, padding: '20px 5%' }}
+      {...props}
+    >
+      {children}
+    </div>
+  )
+);
+VirtuosoList.displayName = 'VirtuosoList';
+
 export default function ChatViewer({ chat, onClose }: ChatViewerProps) {
-  const { messages, isLoading, isLoadingOlder, hasOlder, loadOlder, jumpToOffset } = useMessages(chat.id, chat.isImportComplete);
+  const { messages, isLoading, isLoadingOlder, isLoadingNewer, hasOlder, hasNewer, firstItemIndex, loadOlder, loadNewer, jumpToOffset } = useMessages(chat.id, chat.isImportComplete);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [showCalendar, setShowCalendar] = useState(false);
   const [availableDates, setAvailableDates] = useState<string[]>([]);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [isRebuildingDates, setIsRebuildingDates] = useState(false);
   const searchInputRef = useRef<HTMLInputElement>(null);
   
   const virtuosoRef = useRef<VirtuosoHandle>(null);
   const [atBottom, setAtBottom] = useState(true);
+  // Track if initial scroll has happened to avoid followOutput fighting
+  const [initialScrollDone, setInitialScrollDone] = useState(false);
 
   // Focus search input when shown
   useEffect(() => {
@@ -82,9 +99,32 @@ export default function ChatViewer({ chat, onClose }: ChatViewerProps) {
     return colors;
   }, [chat.participants]);
 
-  // Load available dates for calendar
+  // Load available dates for calendar (and rebuild index if needed)
   useEffect(() => {
-    getAvailableDates(chat.id).then(setAvailableDates);
+    let cancelled = false;
+    
+    const loadDates = async () => {
+      // First, ensure date index is up to date (migrates UTC to local time)
+      setIsRebuildingDates(true);
+      try {
+        await ensureDateIndex(chat.id);
+      } catch (e) {
+        console.error('Failed to ensure date index:', e);
+      }
+      
+      if (cancelled) return;
+      
+      // Now load the available dates
+      const dates = await getAvailableDates(chat.id);
+      if (!cancelled) {
+        setAvailableDates(dates);
+        setIsRebuildingDates(false);
+      }
+    };
+    
+    loadDates();
+    
+    return () => { cancelled = true; };
   }, [chat.id]);
 
   // Handle date selection
@@ -140,6 +180,53 @@ export default function ChatViewer({ chat, onClose }: ChatViewerProps) {
       loadOlder();
     }
   }, [hasOlder, isLoadingOlder, loadOlder]);
+
+  // Load more when scrolling to bottom (after date jump)
+  const handleEndReached = useCallback(() => {
+    if (hasNewer && !isLoadingNewer) {
+      loadNewer();
+    }
+  }, [hasNewer, isLoadingNewer, loadNewer]);
+
+  // Fallback: trigger loadOlder when near the top of the visible range
+  const handleRangeChanged = useCallback((range: { startIndex: number; endIndex: number }) => {
+    // If the first visible item is within 5 items of the start, load older
+    if (range.startIndex <= firstItemIndex + 5 && hasOlder && !isLoadingOlder) {
+      loadOlder();
+    }
+  }, [firstItemIndex, hasOlder, isLoadingOlder, loadOlder]);
+
+  // Memoize Virtuoso components to prevent remounts on every render
+  const virtuosoComponents = useMemo(() => ({
+    List: VirtuosoList,
+    Header: () => (
+      isLoadingOlder ? (
+        <div className="flex justify-center py-4">
+          <div className="flex items-center gap-2 bg-[var(--wa-bg-sidebar-header)] px-4 py-2 rounded-lg shadow-lg">
+            <div className="w-4 h-4 border-2 border-[var(--wa-accent)] border-t-transparent rounded-full animate-spin" />
+            <span className="text-[var(--wa-text-secondary)] text-sm">Loading older messages...</span>
+          </div>
+        </div>
+      ) : hasOlder && !chat.isImportComplete ? (
+        <div className="flex justify-center py-4">
+          <div className="flex items-center gap-2">
+            <div className="w-3 h-3 border-2 border-[var(--wa-accent)] border-t-transparent rounded-full animate-spin" />
+            <span className="text-[var(--wa-text-secondary)] text-xs">Importing older messages...</span>
+          </div>
+        </div>
+      ) : null
+    ),
+    Footer: () => (
+      isLoadingNewer ? (
+        <div className="flex justify-center py-4">
+          <div className="flex items-center gap-2 bg-[var(--wa-bg-sidebar-header)] px-4 py-2 rounded-lg shadow-lg">
+            <div className="w-4 h-4 border-2 border-[var(--wa-accent)] border-t-transparent rounded-full animate-spin" />
+            <span className="text-[var(--wa-text-secondary)] text-sm">Loading newer messages...</span>
+          </div>
+        </div>
+      ) : null
+    ),
+  }), [isLoadingOlder, isLoadingNewer, hasOlder, chat.isImportComplete]);
 
   return (
     <div className="chat__body">
@@ -221,11 +308,20 @@ export default function ChatViewer({ chat, onClose }: ChatViewerProps) {
       {/* Calendar dropdown */}
       {showCalendar && (
         <div className="chat__calendar-dropdown">
-          <CalendarPicker
-            availableDates={availableDates}
-            selectedDate={selectedDate}
-            onDateSelect={handleDateSelect}
-          />
+          {isRebuildingDates ? (
+            <div className="flex items-center justify-center p-8 bg-[#233138]">
+              <div className="flex items-center gap-3 text-[var(--wa-text-secondary)]">
+                <div className="w-5 h-5 border-2 border-[var(--wa-accent)] border-t-transparent rounded-full animate-spin" />
+                <span className="text-sm">Preparing calendar...</span>
+              </div>
+            </div>
+          ) : (
+            <CalendarPicker
+              availableDates={availableDates}
+              selectedDate={selectedDate}
+              onDateSelect={handleDateSelect}
+            />
+          )}
         </div>
       )}
 
@@ -246,30 +342,20 @@ export default function ChatViewer({ chat, onClose }: ChatViewerProps) {
       >
         <Virtuoso
           ref={virtuosoRef}
+          style={{ height: '100%', width: '100%' }}
           data={itemsWithSeparators}
+          firstItemIndex={firstItemIndex}
           startReached={handleStartReached}
-          followOutput={atBottom ? 'smooth' : false}
-          atBottomStateChange={setAtBottom}
-          initialTopMostItemIndex={itemsWithSeparators.length - 1}
-          components={{
-            Header: () => (
-              isLoadingOlder ? (
-                <div className="flex justify-center py-4">
-                  <div className="flex items-center gap-2 bg-[var(--wa-bg-sidebar-header)] px-4 py-2 rounded-lg shadow-lg">
-                    <div className="w-4 h-4 border-2 border-[var(--wa-accent)] border-t-transparent rounded-full animate-spin" />
-                    <span className="text-[var(--wa-text-secondary)] text-sm">Loading older messages...</span>
-                  </div>
-                </div>
-              ) : hasOlder && !chat.isImportComplete ? (
-                <div className="flex justify-center py-4">
-                  <div className="flex items-center gap-2">
-                    <div className="w-3 h-3 border-2 border-[var(--wa-accent)] border-t-transparent rounded-full animate-spin" />
-                    <span className="text-[var(--wa-text-secondary)] text-xs">Importing older messages...</span>
-                  </div>
-                </div>
-              ) : null
-            ),
+          endReached={handleEndReached}
+          rangeChanged={handleRangeChanged}
+          followOutput={initialScrollDone && atBottom && !hasNewer ? 'smooth' : false}
+          atBottomStateChange={(bottom) => {
+            setAtBottom(bottom);
+            if (!initialScrollDone) setInitialScrollDone(true);
           }}
+          initialTopMostItemIndex={itemsWithSeparators.length - 1}
+          increaseViewportBy={{ top: 200, bottom: 200 }}
+          components={virtuosoComponents}
           itemContent={(_index, item) => {
             if (item.type === 'date') {
               return <DateSeparator date={item.data as Date} />;
@@ -285,7 +371,6 @@ export default function ChatViewer({ chat, onClose }: ChatViewerProps) {
               />
             );
           }}
-          className="hide-scrollbar"
         />
       </div>
 
