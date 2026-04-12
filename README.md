@@ -4,6 +4,10 @@ A privacy-first web app for viewing your exported WhatsApp chats. All processing
 
 ![WhatsApp Chat Viewer](https://img.shields.io/badge/React-19-blue) ![TypeScript](https://img.shields.io/badge/TypeScript-5.9-blue) ![Vite](https://img.shields.io/badge/Vite-7-purple)
 
+## 🚀 Try It Now
+
+[**Open WhatsApp Chat Export Viewer**](https://whatsappexport.app/) - Live demo hosted and ready to use!
+
 ## Features
 
 - **100% Client-Side** - No backend server needed. Your data never leaves your device.
